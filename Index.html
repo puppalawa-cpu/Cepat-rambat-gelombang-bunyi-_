@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GemaSync Lab - Eksperimen Dual HP Nirkabel</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js" id="MathJax-script" async></script>
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            blue: '#1E3A8A',
+                            lightblue: '#3B82F6',
+                            yellow: '#F59E0B',
+                            dark: '#0F172A'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght=400;600;700;800&display=swap');
+        body { font-family: 'Inter', sans-serif; background-color: #F8FAFC; }
+    </style>
+</head>
+<body class="text-slate-800 flex flex-col min-h-screen">
+
+    <header class="bg-brand-blue text-white py-4 px-6 flex items-center justify-between shadow-md sticky top-0 z-40">
+        <div class="flex items-center gap-3">
+            <div class="bg-brand-yellow text-brand-blue p-2 rounded-lg font-black text-sm">
+                <i class="fa-solid fa-tower-broadcast"></i>
+            </div>
+            <div>
+                <h1 class="font-extrabold text-sm uppercase tracking-wider">GemaSync Lab (Dual-HP)</h1>
+                <p class="text-[10px] text-blue-200">Eksperimen Cepat Rambat Bunyi Nirkabel Tanpa Delay Jaringan</p>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-1 w-full max-w-2xl mx-auto px-4 py-6 pb-24">
+
+        <div class="bg-blue-50 border border-blue-200 p-4 rounded-xl text-xs text-blue-900 space-y-1.5 mb-4">
+            <p class="font-bold"><i class="fa-solid fa-circle-info mr-1"></i> Prosedur Pengujian Metode Dual-Clap (2 HP):</p>
+            <ol class="list-decimal list-inside space-y-1 text-[11px] text-blue-800">
+                <li>Letakkan HP A dan HP B pada jarak tertentu (misal 2 meter) dan masukkan nilai jaraknya di kolom bawah.</li>
+                <li>Pastikan kedua HP terhubung ke **Kode Ruang** yang sama, lalu klik **"Hubungkan Sensor"**.</li>
+                <li>Tepuk tangan keras di dekat **HP A** (HP A akan mencatat waktu mulai).</li>
+                <li>Seketika setelah terdengar suara tepukan di HP B, langsung **tepuk tangan keras di dekat HP B** (HP B mencatat respons).</li>
+                <li>Aplikasi otomatis menghitung selisihnya dan memotong habis delay internet!</li>
+            </ol>
+        </div>
+
+        <div class="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm space-y-4 mb-4">
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="text-[11px] font-bold text-slate-500 block mb-1">Kode Ruang Praktikum:</label>
+                    <input type="text" id="input-room" value="uin-fisika-gemasync" class="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono outline-none">
+                </div>
+                <div>
+                    <label class="text-[11px] font-bold text-slate-500 block mb-1">Jarak Antar-HP ($s$ dalam meter):</label>
+                    <input type="number" id="input-jarak" value="2.00" step="0.1" class="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold outline-none">
+                </div>
+            </div>
+
+            <button id="btn-connect" class="w-full py-2.5 bg-brand-blue text-white font-bold text-xs rounded-xl shadow cursor-pointer uppercase tracking-wider">
+                <i class="fa-solid fa-link mr-1"></i> Hubungkan Sensor & Sinkronisasi MQTT
+            </button>
+            <div id="status-mqtt" class="text-center text-[11px] font-bold text-red-600">Status: Terputus</div>
+        </div>
+
+        <div class="bg-amber-400 p-5 rounded-2xl text-center border-b-4 border-amber-600 shadow-inner space-y-1 mb-4">
+            <span class="text-[10px] text-brand-blue block font-extrabold tracking-wider uppercase opacity-80">Hasil Kalkulasi Kecepatan Bunyi ($v$)</span>
+            <div id="txt-kecepatan" class="text-4xl font-black text-brand-blue tracking-tight">0.00 m/s</div>
+            <div id="txt-waktu" class="text-[11px] text-blue-950 font-mono mt-1 font-semibold">Waktu murni sains udara: 0 ms</div>
+        </div>
+
+        <div class="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
+            <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wider border-b border-slate-100 pb-2"><i class="fa-solid fa-database mr-1 text-brand-blue"></i> Jurnal Log Pengukuran</h3>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-[11px] mt-2">
+                    <thead>
+                        <tr class="text-slate-400 font-bold border-b border-slate-100">
+                            <th class="py-1">Uji Ke-</th>
+                            <th class="py-1">Jarak</th>
+                            <th class="py-1">Waktu Bersih</th>
+                            <th class="py-1 text-right">Hasil ($v$)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tabel-jurnal" class="divide-y divide-slate-50 font-medium">
+                        <tr><td colspan="4" class="py-3 text-center text-slate-400">Belum ada data praktikum.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </main>
+
+    <script>
+        let client = null;
+        let roomCode = "";
+        let isConnected = false;
+        
+        // Variabel penanda waktu algoritma Dual-Clap
+        let tA1 = 0, tA2 = 0, tB1 = 0, tB2 = 0;
+        let nomorUji = 1;
+
+        // Batas ambang amplitudo agar HANYA mendeteksi tepukan keras saja
+        const amplitudeThreshold = 0.35;
+
+        document.getElementById('btn-connect').addEventListener('click', () => {
+            if (isConnected) return;
+            roomCode = document.getElementById('input-room').value.trim();
+            
+            // Menggunakan Broker MQTT Publik gratis shiftr.io atau hivemq
+            client = new Paho.MQTT.Client("broker.hivemq.com", Number(8000), "client-" + Math.random().toString(16).substr(2, 8));
+            
+            client.onConnectionLost = (responseObject) => {
+                document.getElementById('status-mqtt').innerText = "Status: Terputus (" + responseObject.errorMessage + ")";
+                document.getElementById('status-mqtt').className = "text-center text-[11px] font-bold text-red-600";
+                isConnected = false;
+            };
+
+            client.onMessageArrived = (message) => {
+                const data = JSON.parse(message.payloadString);
+                handleMqttMessage(data);
+            };
+
+            client.connect({
+                onSuccess: () => {
+                    document.getElementById('status-mqtt').innerText = "Status: SINKRON & TERHUBUNG";
+                    document.getElementById('status-mqtt').className = "text-center text-[11px] font-bold text-emerald-600 animate-pulse";
+                    client.subscribe(roomCode + "/data");
+                    isConnected = true;
+                    document.getElementById('btn-connect').innerText = "✅ Sensor Siap";
+                    document.getElementById('btn-connect').className = "w-full py-2.5 bg-slate-600 text-white font-bold text-xs rounded-xl shadow cursor-not-allowed";
+                    aktifkanMikrofonDetektor();
+                },
+                onFailure: (err) => {
+                    alert("Koneksi gagal, periksa paket data internetmu!");
+                }
+            });
+        });
+
+        async function aktifkanMikrofonDetektor() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+                const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                const source = audioContext.createMediaStreamSource(stream);
+                const processor = audioContext.createScriptProcessor(2048, 1, 1);
+
+                source.connect(processor);
+                processor.connect(audioContext.destination);
+
+                let lastClapTime = 0;
+
+                processor.onaudioprocess = function (e) {
+                    const buffer = e.inputBuffer.getChannelData(0);
+                    for (let i = 0; i < buffer.length; i++) {
+                        if (Math.abs(buffer[i]) > amplitudeThreshold) {
+                            const now = Date.now();
+                            if (now - lastClapTime > 300) { // Debounce 300ms agar tidak ganda
+                                lastClapTime = now;
+                                kirimNotifikasiTepukan(now);
+                            }
+                        }
+                    }
+                };
+            } catch (err) {
+                alert("Mikrofon tidak bisa diakses.");
+            }
+        }
+
+        function kirimNotifikasiTepukan(timestamp) {
+            if (!isConnected) return;
+            // Kirim data hentakan tepukan ke HP lawan lewat internet MQTT
+            const payload = { id: client.clientId, time: timestamp };
+            const message = new Paho.MQTT.Message(JSON.stringify(payload));
+            message.destinationName = roomCode + "/data";
+            client.send(message);
+        }
+
+        function handleMqttMessage(data) {
+            // Algoritma Dual-Clap kalkulator matematika penolak delay internet
+            if (data.id === client.clientId) {
+                // Berasal dari HP ini sendiri
+                if (tA1 === 0) {
+                    tA1 = data.time;
+                } else if (tA2 === 0) {
+                    tA2 = data.time;
+                    hitungKecepatanSuaraFinal();
+                }
+            } else {
+                // Berasal dari HP Teman Kelompok
+                if (tB1 === 0) {
+                    tB1 = data.time;
+                } else if (tB2 === 0) {
+                    tB2 = data.time;
+                }
+            }
+        }
+
+        function hitungKecepatanSuaraFinal() {
+            const jarakS = parseFloat(document.getElementById('input-jarak').value);
+            
+            // Rumus Inti Mengeliminasi Latensi Internet secara mutlak
+            const totalWaktuLokalA = tA2 - tA1;
+            const totalWaktuLokalB = tB2 - tB1;
+            
+            // Selisih waktu murni rambat gelombang mekanik suara di udara (sekon)
+            const tMurniSekon = Math.abs(totalWaktuLokalA - totalWaktuLokalB) / 2 / 1000;
+
+            if (tMurniSekon > 0) {
+                const v = jarakS / tMurniSekon;
+
+                // Batas bawah dan atas logika kecepatan suara fisik normal
+                if (v >= 280 && v <= 400) {
+                    document.getElementById('txt-kecepatan').innerText = v.toFixed(2) + " m/s";
+                    document.getElementById('txt-waktu').innerText = `Waktu murni sains udara: ${(tMurniSekon*1000).toFixed(0)} ms`;
+                    
+                    // Tambah data ke tabel log
+                    const tbody = document.getElementById('tabel-jurnal');
+                    if(nomorUji === 1) tbody.innerHTML = "";
+                    tbody.innerHTML += `
+                        <tr class="border-b border-slate-100">
+                            <td class="py-2 text-slate-400">${nomorUji++}</td>
+                            <td class="py-2">${jarakS.toFixed(2)} m</td>
+                            <td class="py-2 font-mono text-brand-lightblue">${(tMurniSekon*1000).toFixed(0)} ms</td>
+                            <td class="py-2 text-right font-bold text-emerald-600">${v.toFixed(2)} m/s</td>
+                        </tr>
+                    `;
+                } else {
+                    document.getElementById('txt-kecepatan').innerText = "Uji Ulang";
+                    document.getElementById('txt-waktu').innerText = "Tepukan kurang sinkron, silakan coba lagi.";
+                }
+            }
+
+            // Reset state penanda waktu untuk pengambilan data selanjutnya
+            tA1 = 0; tA2 = 0; tB1 = 0; tB2 = 0;
+        }
+    </script>
+</body>
+</html>
